@@ -1,0 +1,1308 @@
+<!doctype html>
+<title>Karnaugh Solver</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout concept: two-column workbench (map + readout) over a persistent archive shelf below */
+:root{
+  --bg:#f3f1ec; --surface:#ffffff; --surface-2:#eceae3; --ink:#1d1b18; --muted:#6b6459;
+  --accent:#b5541f; --accent-ink:#ffffff; --line:#d9d4c8;
+  --cell-0:#ffffff; --cell-1:#f6ead9; --cell-x:#ece7dd; --good:#3f7a53; --bad:#b5541f;
+  --xlsx-accent:#2f6fb3; --xlsx-bg:#e3edf7;
+  --sp-1:6px; --sp-2:10px; --sp-3:16px; --sp-4:24px; --sp-5:32px; --sp-6:44px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#15130f; --surface:#1e1b16; --surface-2:#262219; --ink:#f1ece2; --muted:#a79e8e;
+    --accent:#e2873f; --accent-ink:#1d1b18; --line:#3a352a;
+    --cell-0:#1a1813; --cell-1:#3a2a18; --cell-x:#2a271f; --good:#6fbf86; --bad:#e2873f;
+    --xlsx-accent:#7ab0e8; --xlsx-bg:#172231;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#15130f; --surface:#1e1b16; --surface-2:#262219; --ink:#f1ece2; --muted:#a79e8e;
+  --accent:#e2873f; --accent-ink:#1d1b18; --line:#3a352a;
+  --cell-0:#1a1813; --cell-1:#3a2a18; --cell-x:#2a271f; --good:#6fbf86; --bad:#e2873f;
+  --xlsx-accent:#7ab0e8; --xlsx-bg:#172231;
+  color-scheme: dark;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--ink); margin:0;
+  font-family:'Inter',system-ui,sans-serif;
+  padding-left:max(16px, env(safe-area-inset-left,0px));
+  padding-right:max(16px, env(safe-area-inset-right,0px));
+}
+h1,h2,h3{font-family:'Space Grotesk',system-ui,sans-serif; text-wrap:balance; margin:0}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.wrap{
+  max-width:1180px; margin:0 auto; padding-block:var(--sp-5) var(--sp-6);
+  display:flex; flex-direction:column; gap:var(--sp-5);
+}
+header.top{display:flex; align-items:baseline; justify-content:space-between; gap:var(--sp-3); flex-wrap:wrap}
+header.top h1{font-size:1.7rem; letter-spacing:-.01em}
+header.top p{margin:var(--sp-1) 0 0; color:var(--muted); font-size:.92rem; max-width:52ch}
+.grid2{display:grid; grid-template-columns: minmax(0,1.05fr) minmax(0,1fr); gap:var(--sp-4); align-items:start}
+@media (max-width: 860px){ .grid2{grid-template-columns:1fr} }
+.card{
+  background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:var(--sp-4); min-width:0;
+  display:flex; flex-direction:column; gap:var(--sp-3);
+}
+.card > h2{font-size:1.02rem; margin:0}
+.card-body{display:flex; flex-direction:column; gap:var(--sp-3)}
+.row{display:flex; gap:var(--sp-2); flex-wrap:wrap; align-items:center}
+.row-fields{align-items:flex-end}
+label.field{display:flex; flex-direction:column; gap:4px; font-size:.78rem; color:var(--muted)}
+select, input[type=text]{
+  font:inherit; font-size:.92rem; padding:7px 10px; border-radius:8px; border:1px solid var(--line);
+  background:var(--surface-2); color:var(--ink);
+}
+input[type=text]{width:5.5em}
+button{
+  font:inherit; font-size:.85rem; font-weight:600; border:1px solid var(--line); background:var(--surface-2);
+  color:var(--ink); padding:8px 14px; border-radius:8px; cursor:pointer; white-space:nowrap;
+}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}
+button.danger:hover{border-color:var(--bad); color:var(--bad)}
+button:focus-visible, select:focus-visible, input:focus-visible{outline:2px solid var(--accent); outline-offset:1px}
+.varnames{display:flex; gap:6px; flex-wrap:wrap}
+.varnames input{width:3em; text-align:center}
+
+/* K-map */
+.kmap-wrap{overflow-x:auto; padding-block:6px}
+table.kmap{border-collapse:separate; border-spacing:0; margin:0 auto}
+table.kmap th{font-weight:600; font-size:.8rem; color:var(--muted); padding:2px 8px}
+table.kmap th.corner{font-size:.7rem}
+table.kmap td.cell{
+  width:48px; height:48px; text-align:center; vertical-align:middle;
+  font-family:'JetBrains Mono',monospace; font-size:1.05rem; font-weight:700; cursor:pointer;
+  background:var(--cell-0); border:1px solid var(--line); position:relative; user-select:none;
+  z-index:0;
+}
+table.kmap td.cell:hover{z-index:2}
+table.kmap td.cell:hover .cell-val{transform:scale(1.15)}
+table.kmap td.cell:focus-visible{outline:2px solid var(--accent); outline-offset:2px; z-index:2}
+table.kmap td.cell.v1{background:var(--cell-1)}
+table.kmap td.cell.v2{background:var(--cell-x); color:var(--muted); font-style:italic}
+.cell-val{display:inline-block; position:relative; z-index:1; transition:transform .05s ease}
+.cell-group-outline{
+  position:absolute; pointer-events:none; border-style:solid; border-color:transparent;
+  border-radius:5px; box-sizing:border-box;
+}
+.legend{display:flex; gap:var(--sp-3); flex-wrap:wrap; font-size:.78rem; color:var(--muted)}
+.legend .sw{display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-1px}
+.legend .ln{display:inline-block; width:18px; height:0; border-top:3px solid currentColor; margin-right:5px; vertical-align:2px}
+
+.expr-box{
+  background:var(--surface-2); border-radius:10px; padding:var(--sp-3) 18px;
+}
+.expr-box .label{font-size:.74rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:6px}
+.expr-box .value{font-family:'JetBrains Mono',monospace; font-size:1.3rem; font-weight:700; word-break:break-word}
+.expr-box .value .lit-neg{text-decoration:overline}
+.section-divider{border:0; border-top:1px solid var(--line); margin:0}
+h3.sub-heading{font-size:.92rem}
+
+/* truth table */
+.tt-wrap{overflow-x:auto}
+table.tt{border-collapse:collapse; width:100%; font-size:.85rem}
+table.tt th, table.tt td{padding:6px 10px; text-align:center; border-bottom:1px solid var(--line); font-variant-numeric:tabular-nums}
+table.tt th{color:var(--muted); font-weight:600; font-size:.74rem; text-transform:uppercase; letter-spacing:.04em}
+table.tt td.f-col{font-weight:700}
+table.tt td.dc{color:var(--muted); font-style:italic}
+
+/* archive */
+.toolgroup{
+  display:flex; align-items:center; gap:var(--sp-2) var(--sp-3); flex-wrap:wrap;
+  padding:10px var(--sp-3); border-radius:10px; background:var(--surface-2); border:1px solid var(--line);
+}
+.toolgroup-label{font-size:.78rem; font-weight:700; color:var(--muted); white-space:nowrap}
+.toolgroup-actions{display:flex; gap:8px; flex-wrap:wrap}
+.toolgroup-xlsx{background:var(--xlsx-bg); border-color:var(--xlsx-accent)}
+.toolgroup-xlsx .toolgroup-label{color:var(--xlsx-accent)}
+.xlsx-btn{
+  background:transparent; border:1.5px solid var(--xlsx-accent); color:var(--xlsx-accent); font-weight:700;
+}
+.xlsx-btn:hover{background:var(--xlsx-accent); color:var(--bg)}
+.archive-list{display:flex; flex-direction:column; gap:var(--sp-2)}
+.arch-row{
+  display:grid; gap:var(--sp-2) var(--sp-3); padding:var(--sp-2) var(--sp-3); border:1px solid var(--line);
+  border-radius:10px; background:var(--surface-2); align-items:center;
+  grid-template-columns: minmax(8ch,1fr) minmax(0,1.6fr) auto auto;
+}
+@media (max-width: 640px){
+  .arch-row{ grid-template-columns: 1fr auto; }
+  .arch-row .expr{ grid-column: 1 / -1; }
+}
+.arch-row .name{font-weight:700; min-width:0; overflow-wrap:anywhere}
+.arch-row .expr{font-family:'JetBrains Mono',monospace; color:var(--muted); font-size:.85rem; min-width:0; overflow-wrap:anywhere}
+.arch-row .meta{font-size:.72rem; color:var(--muted); white-space:nowrap}
+.arch-row .actions{display:flex; gap:6px; justify-self:end}
+.empty-note{color:var(--muted); font-size:.88rem; padding:var(--sp-4) 0; text-align:center}
+.toast{
+  position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:var(--ink); color:var(--bg);
+  padding:10px 18px; border-radius:999px; font-size:.85rem; font-weight:600; opacity:0; pointer-events:none;
+  transition:opacity .2s ease, transform .2s ease; z-index:50;
+}
+.toast.show{opacity:1}
+.inline-confirm{display:flex; gap:6px; align-items:center}
+.small{font-size:.78rem; color:var(--muted)}
+
+.icon-btn{
+  width:34px; height:34px; padding:0; border-radius:999px; font-weight:700; font-size:.9rem;
+  display:inline-flex; align-items:center; justify-content:center; flex:none;
+}
+.modal-overlay{
+  position:fixed; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center;
+  padding:var(--sp-3); padding-top:calc(var(--sp-3) + env(safe-area-inset-top,0px)); z-index:60;
+}
+.modal-overlay[hidden]{display:none}
+.modal-box{
+  background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:14px;
+  max-width:560px; width:100%; max-height:min(80vh,700px); overflow-y:auto; padding:var(--sp-4);
+  display:flex; flex-direction:column; gap:var(--sp-3);
+}
+.modal-box h2{font-size:1.15rem}
+.modal-box h3{font-size:.92rem; margin-top:var(--sp-1)}
+.modal-box ol, .modal-box ul{margin:0; padding-left:1.3em; display:flex; flex-direction:column; gap:6px}
+.modal-box p{margin:0}
+.modal-box code{
+  font-family:'JetBrains Mono',monospace; background:var(--surface-2); padding:1px 6px; border-radius:5px; font-size:.88em;
+}
+.modal-head{display:flex; align-items:flex-start; justify-content:space-between; gap:var(--sp-3)}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Karnaugh Solver</h1>
+      <p>Interaktywny minimalizator funkcji boolowskich — kliknij komórki mapy Karnaugh, odczytaj uproszczoną postać i tablicę prawdy, zapisz w archiwum.</p>
+    </div>
+    <button class="icon-btn" id="btnHelp" aria-haspopup="dialog" aria-controls="helpModal" title="Pomoc">?</button>
+  </header>
+
+  <div class="grid2">
+    <section class="card" aria-labelledby="h-map">
+      <h2 id="h-map">Mapa Karnaugh</h2>
+      <div class="card-body">
+        <div class="row row-fields">
+          <label class="field">Liczba zmiennych
+            <select id="varCount">
+              <option value="2">2</option>
+              <option value="3" selected>3</option>
+              <option value="4">4</option>
+            </select>
+          </label>
+          <label class="field">Nazwy zmiennych
+            <span class="varnames" id="varNamesBox"></span>
+          </label>
+          <button id="btnClear">Wyczyść</button>
+        </div>
+        <div>
+          <div class="row row-fields">
+            <label class="field" style="flex:1 1 260px">Wpisz funkcję (NOT: x', ~x lub !x, AND: domyślnie albo x*y, OR: +)
+              <input type="text" id="exprInput" placeholder="x*y'+(y'+x')'" style="width:100%">
+            </label>
+            <button id="btnApplyExpr">Wstaw do mapy</button>
+          </div>
+          <div class="small" id="exprError" style="color:var(--bad); min-height:1.4em; padding-top:4px"></div>
+        </div>
+        <div class="kmap-wrap">
+          <table class="kmap" id="kmapTable"></table>
+        </div>
+        <div class="legend" id="groupLegend" style="font-family:'JetBrains Mono',monospace; font-weight:700"></div>
+        <div class="legend">
+          <span><span class="sw" style="background:var(--cell-0); border:1px solid var(--line)"></span>0</span>
+          <span><span class="sw" style="background:var(--cell-1)"></span>1</span>
+          <span><span class="sw" style="background:var(--cell-x)"></span>X (dowolne / don't care)</span>
+          <span class="small">— klikaj komórki, cyklicznie 0 → 1 → X</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="h-result">
+      <h2 id="h-result">Wynik</h2>
+      <div class="card-body">
+        <div class="expr-box">
+          <div class="label">Postać zminimalizowana (SOP)</div>
+          <div class="value mono" id="exprOut">—</div>
+        </div>
+        <div class="row row-fields">
+          <label class="field">Nazwa funkcji
+            <input type="text" id="saveName" placeholder="np. Zadanie 7" style="width:11em">
+          </label>
+          <button class="primary" id="btnSave">Zapisz w archiwum</button>
+          <span class="small" id="saveStatus"></span>
+        </div>
+        <hr class="section-divider">
+        <div>
+          <h3 class="sub-heading">Tablica prawdy (kod Graya)</h3>
+          <div class="tt-wrap" style="margin-top:var(--sp-2)">
+            <table class="tt" id="ttTable"></table>
+          </div>
+        </div>
+        <hr class="section-divider">
+        <div>
+          <h3 class="sub-heading">Uproszczona tablica prawdy</h3>
+          <div id="simplifiedBox" style="margin-top:var(--sp-2); display:flex; flex-direction:column; gap:var(--sp-2)"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="h-archive">
+    <h2 id="h-archive">Archiwum funkcji</h2>
+
+    <div class="toolgroup">
+      <span class="toolgroup-label">Archiwum — kopia zapasowa (plik JSON)</span>
+      <div class="toolgroup-actions">
+        <button id="btnImportFile">Wczytaj z pliku</button>
+        <input type="file" id="importFileInput" accept="application/json,.json" hidden>
+        <button id="btnExportTxt">Eksportuj do JSON</button>
+      </div>
+    </div>
+    <p class="small" style="margin:0" id="archiveModeNote"></p>
+    <p class="small" style="margin:0">Plik JSON zawiera same funkcje (nazwa, zmienne, komórki) — wzór i tablice są dogenerowywane przy wczytaniu. Wczytujesz go z powrotem tym samym przyciskiem, także na innym urządzeniu.</p>
+
+    <div class="toolgroup toolgroup-xlsx">
+      <span class="toolgroup-label">Eksportuj tablice prawdy do XLSX</span>
+      <div class="toolgroup-actions">
+        <button class="xlsx-btn" id="btnExportXlsxFull">Pełne</button>
+        <button class="xlsx-btn" id="btnExportXlsxSimplified">Uproszczone</button>
+      </div>
+    </div>
+
+    <div class="archive-list" id="archiveList">
+      <div class="empty-note">Wczytywanie archiwum…</div>
+    </div>
+  </section>
+</div>
+
+<div class="modal-overlay" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="help-title" hidden>
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="help-title">Jak korzystać z solvera</h2>
+      <button class="icon-btn" id="btnHelpClose" aria-label="Zamknij">×</button>
+    </div>
+
+    <div>
+      <h3>1. Wprowadź funkcję</h3>
+      <ul>
+        <li>Ustaw liczbę zmiennych (2–4) i, jeśli trzeba, zmień ich nazwy (pola <code>x y z</code>).</li>
+        <li>Klikaj komórki mapy Karnaugh — każde kliknięcie przełącza wartość cyklicznie: <code>0 → 1 → X → 0</code> (X = dowolna / don't care).</li>
+        <li>Albo wpisz gotowy wzór w polu „Wpisz funkcję” i kliknij „Wstaw do mapy” (albo Enter) — mapa wypełni się automatycznie.</li>
+      </ul>
+      <h3 style="margin-top:var(--sp-2)">Notacja wzoru</h3>
+      <ul>
+        <li>Negacja: <code>x'</code>, <code>~x</code>/<code>x~</code> (przed lub po zmiennej) lub <code>!x</code> — apostrof/tylda mogą być też po nawiasie, np. <code>(x+y)'</code></li>
+        <li>Koniunkcja (AND): zmienne obok siebie, np. <code>xy</code>, albo jawnie <code>x*y</code></li>
+        <li>Alternatywa (OR): <code>+</code></li>
+        <li>Nawiasy grupują normalnie, np. <code>(x'+z)'+x*y'+z*x</code></li>
+      </ul>
+    </div>
+
+    <div>
+      <h3>2. Odczytaj wynik</h3>
+      <ul>
+        <li>Uproszczona postać (SOP) pojawia się nad tablicą prawdy; każdy jej składnik ma inny kolor obramowania, widoczny też jako grupa na mapie.</li>
+        <li>Tablica prawdy po prawej jest ułożona w kodzie Graya (tak jak w sprawozdaniu).</li>
+        <li>Niżej, pod „Uproszczona tablica prawdy” — ta sama funkcja, ale bez kolumn zmiennych, które w ogóle nie wpływają na wynik (np. gdy f zależy tylko od części zmiennych z treści zadania).</li>
+      </ul>
+    </div>
+
+    <div>
+      <h3>3. Archiwum</h3>
+      <ul>
+        <li>Nadaj nazwę i kliknij „Zapisz w archiwum”. W aplikacji Claude zapis jest trwały (przeżywa odświeżenie); otwarte jako zwykły plik HTML — archiwum żyje tylko w tej karcie przeglądarki, więc warto regularnie eksportować do JSON.</li>
+        <li>„Wczytaj” przywraca funkcję do solvera do edycji — razem z pełnym (nieuproszczonym) wzorem w polu „Wpisz funkcję”, jeśli był taki wpisany; zapisanie nadpisze ten sam wpis.</li>
+        <li>„Usuń” wymaga kliknięcia dwa razy (potwierdzenie) w ciągu 3 sekund.</li>
+        <li>„Eksportuj do JSON” zapisuje całe archiwum (same funkcje — reszta jest dogenerowywana) — „Wczytaj z pliku” wczytuje go z powrotem, też na innym urządzeniu albo w innej przeglądarce.</li>
+        <li>Osobna sekcja „Eksportuj tablice prawdy do XLSX”: „Pełne” — pełne tablice prawdy każdej funkcji; „Uproszczone” — to samo, ale bez zmiennych bez wpływu na wynik.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  // ---------- small utilities ----------
+  function esc(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  function toast(msg){
+    var t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._h);
+    toast._h = setTimeout(function(){ t.classList.remove('show'); }, 2200);
+  }
+
+  function graySeq(k){
+    var n = 1 << k, out = [];
+    for (var i = 0; i < n; i++){
+      var g = i ^ (i >> 1);
+      var bits = [];
+      for (var b = 0; b < k; b++) bits.push((g >> (k - 1 - b)) & 1);
+      out.push(bits);
+    }
+    return out;
+  }
+
+  function rowColSplit(n){
+    var rowBits = n <= 2 ? 1 : (n === 3 ? 1 : 2);
+    return { rowBits: rowBits, colBits: n - rowBits };
+  }
+
+  // ---------- Quine-McCluskey ----------
+  function combinePatterns(a, b){
+    var diffIdx = -1, diffCount = 0;
+    for (var i = 0; i < a.length; i++){
+      if (a[i] !== b[i]){ diffCount++; diffIdx = i; if (diffCount > 1) return null; }
+    }
+    if (diffCount !== 1) return null;
+    if (a[diffIdx] === '-' || b[diffIdx] === '-') return null;
+    var res = a.slice(); res[diffIdx] = '-';
+    return res;
+  }
+
+  function quineMcCluskey(n, ones, dontcares){
+    var all = ones.concat(dontcares);
+    var level = all.map(function(idx){
+      return { pattern: idx.toString(2).padStart(n, '0').split(''), minterms: new Set([idx]), used:false };
+    });
+    var allGenerated = [];
+    while (true){
+      var buckets = {};
+      level.forEach(function(t){
+        var cnt = t.pattern.filter(function(c){ return c === '1'; }).length;
+        (buckets[cnt] = buckets[cnt] || []).push(t);
+      });
+      var counts = Object.keys(buckets).map(Number).sort(function(a,b){ return a-b; });
+      var nextMap = new Map();
+      for (var i = 0; i < counts.length - 1; i++){
+        if (counts[i+1] !== counts[i] + 1) continue;
+        var g1 = buckets[counts[i]], g2 = buckets[counts[i+1]];
+        for (var a = 0; a < g1.length; a++){
+          for (var b = 0; b < g2.length; b++){
+            var combined = combinePatterns(g1[a].pattern, g2[b].pattern);
+            if (combined){
+              g1[a].used = true; g2[b].used = true;
+              var key = combined.join('');
+              if (!nextMap.has(key)){
+                var mt = new Set(g1[a].minterms); g2[b].minterms.forEach(function(m){ mt.add(m); });
+                nextMap.set(key, { pattern: combined, minterms: mt, used:false });
+              } else {
+                var existing = nextMap.get(key);
+                g1[a].minterms.forEach(function(m){ existing.minterms.add(m); });
+                g2[b].minterms.forEach(function(m){ existing.minterms.add(m); });
+              }
+            }
+          }
+        }
+      }
+      allGenerated = allGenerated.concat(level);
+      if (nextMap.size === 0) break;
+      level = Array.from(nextMap.values());
+    }
+    var piMap = new Map();
+    allGenerated.forEach(function(t){
+      if (!t.used){
+        var key = t.pattern.join('');
+        if (!piMap.has(key)) piMap.set(key, new Set(t.minterms));
+        else t.minterms.forEach(function(m){ piMap.get(key).add(m); });
+      }
+    });
+    var pis = [];
+    piMap.forEach(function(minterms, pattern){ pis.push({ pattern: pattern, minterms: minterms }); });
+    return pis;
+  }
+
+  function exactCover(pis, uncovered){
+    var target = Array.from(uncovered);
+    var n = pis.length;
+    function combos(start, k){
+      if (k === 0) return [[]];
+      var res = [];
+      for (var i = start; i <= n - k; i++){
+        combos(i+1, k-1).forEach(function(rest){ res.push([i].concat(rest)); });
+      }
+      return res;
+    }
+    for (var k = 1; k <= n; k++){
+      var all = combos(0, k);
+      for (var c = 0; c < all.length; c++){
+        var combo = all[c];
+        var union = new Set();
+        combo.forEach(function(idx){ pis[idx].realCover.forEach(function(m){ union.add(m); }); });
+        if (target.every(function(m){ return union.has(m); })) return combo.map(function(idx){ return pis[idx]; });
+      }
+    }
+    return [];
+  }
+
+  function minimalCover(pis, ones){
+    var onesSet = new Set(ones);
+    var piCov = pis.map(function(pi){
+      var rc = new Set(); pi.minterms.forEach(function(m){ if (onesSet.has(m)) rc.add(m); });
+      return { pattern: pi.pattern, minterms: pi.minterms, realCover: rc };
+    });
+    var uncovered = new Set(ones);
+    var chosen = [];
+    var changed = true;
+    while (changed && uncovered.size > 0){
+      changed = false;
+      var snapshot = Array.from(uncovered);
+      for (var i = 0; i < snapshot.length; i++){
+        var m = snapshot[i];
+        if (!uncovered.has(m)) continue; // covered earlier in this same pass
+        var covering = piCov.filter(function(pi){ return pi.realCover.has(m) && chosen.indexOf(pi) === -1; });
+        if (covering.length === 1){
+          chosen.push(covering[0]);
+          covering[0].realCover.forEach(function(cm){ uncovered.delete(cm); });
+          changed = true;
+        }
+      }
+    }
+    if (uncovered.size > 0){
+      var remaining = piCov.filter(function(pi){
+        if (chosen.indexOf(pi) !== -1) return false;
+        var some = false;
+        pi.realCover.forEach(function(m){ if (uncovered.has(m)) some = true; });
+        return some;
+      });
+      chosen = chosen.concat(exactCover(remaining, uncovered));
+    }
+    return chosen;
+  }
+
+  function patternToTerm(pattern, vars){
+    var lits = [];
+    for (var i = 0; i < pattern.length; i++){
+      if (pattern[i] === '1') lits.push(vars[i]);
+      else if (pattern[i] === '0') lits.push(vars[i] + "'");
+    }
+    return lits.length ? lits.join('') : '1';
+  }
+
+  function solve(n, vars, ones, dontcares){
+    if (ones.length === 0) return { expr: '0', chosen: [] };
+    var pis = quineMcCluskey(n, ones, dontcares);
+    var chosen = minimalCover(pis, ones);
+    var expr = chosen.map(function(pi){ return patternToTerm(pi.pattern, vars); }).join(' + ');
+    return { expr: expr, chosen: chosen };
+  }
+
+  // ---------- uproszczona (zredukowana) tablica prawdy ----------
+  // Zmienna jest "nieistotna", jesli nie pojawia sie przypieta ('0'/'1') w
+  // ZADNYM wybranym implikancie pierwszym (chosen) - czyli wynik f w ogole
+  // od niej nie zalezy, niezaleznie od pozostalych zmiennych.
+  function relevantVarsOf(n, vars, chosen){
+    var used = new Array(n).fill(false);
+    chosen.forEach(function(pi){
+      for (var i = 0; i < n; i++) if (pi.pattern[i] !== '-') used[i] = true;
+    });
+    var relIdx = [], irrelIdx = [];
+    for (var i = 0; i < n; i++) (used[i] ? relIdx : irrelIdx).push(i);
+    return {
+      relIdx: relIdx, irrelIdx: irrelIdx,
+      relVars: relIdx.map(function(i){ return vars[i]; }),
+      irrelVars: irrelIdx.map(function(i){ return vars[i]; })
+    };
+  }
+
+  function patternMatchesBits(pattern, bits){
+    for (var i = 0; i < pattern.length; i++){
+      if (pattern[i] !== '-' && Number(pattern[i]) !== bits[i]) return false;
+    }
+    return true;
+  }
+
+  // Zwraca { relVars, irrelVars, constant } gdy relVars.length===0 (funkcja
+  // stala, 0 lub 1), albo { relVars, irrelVars, rows:[[bit...,f], ...] }.
+  function buildReducedTable(n, vars, chosen){
+    var info = relevantVarsOf(n, vars, chosen);
+    if (info.relIdx.length === 0){
+      return { relVars: [], irrelVars: info.irrelVars, constant: chosen.length ? 1 : 0 };
+    }
+    var seq = graySeq(info.relIdx.length);
+    var rows = seq.map(function(relBits){
+      var full = new Array(n).fill(0);
+      info.relIdx.forEach(function(origIdx, k){ full[origIdx] = relBits[k]; });
+      var f = chosen.some(function(pi){ return patternMatchesBits(pi.pattern, full); }) ? 1 : 0;
+      return relBits.concat([f]);
+    });
+    return { relVars: info.relVars, irrelVars: info.irrelVars, rows: rows };
+  }
+
+  // ---------- boolean expression parser ----------
+  // Notation: NOT = trailing ' (also stacked) or leading ! / ~ ; AND = implicit
+  // juxtaposition or * or . ; OR = + ; parentheses for grouping ; 0/1 constants.
+  function parseBoolExpr(raw, vars){
+    var s = raw.replace(/\s+/g, '');
+    if (!s) throw new Error('Puste wyrażenie');
+    var i = 0;
+    var sortedVars = vars.slice().sort(function(a,b){ return b.length - a.length; });
+
+    function matchVar(){
+      for (var k = 0; k < sortedVars.length; k++){
+        var v = sortedVars[k];
+        if (s.substr(i, v.length) === v){ i += v.length; return v; }
+      }
+      return null;
+    }
+    function applyPostfixNots(node){
+      while (s[i] === "'" || s[i] === '~'){ i++; node = { type:'not', operand: node }; }
+      return node;
+    }
+    function parsePrimary(){
+      if (i >= s.length) throw new Error('Nieoczekiwany koniec wyrażenia');
+      var c = s[i];
+      if (c === '('){
+        i++;
+        var e = parseOr();
+        if (s[i] !== ')') throw new Error('Brak nawiasu zamykającego ")"');
+        i++;
+        return applyPostfixNots(e);
+      }
+      if (c === '!' || c === '~'){
+        i++;
+        return { type:'not', operand: parsePrimary() };
+      }
+      if (c === '0' || c === '1'){
+        i++;
+        return applyPostfixNots({ type:'const', value: c === '1' ? 1 : 0 });
+      }
+      var v = matchVar();
+      if (v) return applyPostfixNots({ type:'var', name: v });
+      throw new Error('Nieznany symbol przy "' + s.slice(i, i+8) + '" — sprawdź nazwy zmiennych');
+    }
+    function startsPrimary(){
+      var c = s[i];
+      return c === '(' || c === '!' || c === '~' || c === '0' || c === '1' || matchesAnyVar();
+    }
+    function matchesAnyVar(){
+      for (var k = 0; k < sortedVars.length; k++){
+        if (s.substr(i, sortedVars[k].length) === sortedVars[k]) return true;
+      }
+      return false;
+    }
+    function parseAnd(){
+      var node = parsePrimary();
+      while (i < s.length && s[i] !== '+' && s[i] !== ')'){
+        if (s[i] === '*' || s[i] === '.') i++;
+        if (!startsPrimary()) break;
+        node = { type:'and', left: node, right: parsePrimary() };
+      }
+      return node;
+    }
+    function parseOr(){
+      var node = parseAnd();
+      while (s[i] === '+'){
+        i++;
+        node = { type:'or', left: node, right: parseAnd() };
+      }
+      return node;
+    }
+    var result = parseOr();
+    if (i < s.length) throw new Error('Nieoczekiwane znaki na końcu: "' + s.slice(i) + '"');
+    return result;
+  }
+
+  function evalBoolNode(node, env){
+    switch (node.type){
+      case 'const': return node.value;
+      case 'var':
+        if (!(node.name in env)) throw new Error('Brak wartości dla zmiennej ' + node.name);
+        return env[node.name];
+      case 'not': return 1 - evalBoolNode(node.operand, env);
+      case 'and': return evalBoolNode(node.left, env) & evalBoolNode(node.right, env);
+      case 'or': return evalBoolNode(node.left, env) | evalBoolNode(node.right, env);
+    }
+  }
+
+  // ---------- app state ----------
+  var GROUP_COLORS = ['#e2873f','#4f8fd1','#5fae6f','#c45fb0','#d1b23f','#7a6fd1'];
+  var state = { n: 3, vars: ['x','y','z'], cells: null, loadedId: null, lastFormula: null };
+
+  function freshCells(n){ return new Array(1 << n).fill(0); }
+
+  function cellIndex(n, rowBits, colBits, r, c){
+    var rb = graySeq(rowBits)[r], cb = graySeq(colBits)[c];
+    var bits = rb.concat(cb);
+    var idx = 0;
+    for (var i = 0; i < n; i++) idx = (idx << 1) | bits[i];
+    return idx;
+  }
+
+  function renderVarNameInputs(){
+    var box = document.getElementById('varNamesBox');
+    box.innerHTML = '';
+    for (var i = 0; i < state.n; i++){
+      var inp = document.createElement('input');
+      inp.type = 'text'; inp.maxLength = 3; inp.value = state.vars[i];
+      inp.dataset.idx = i;
+      inp.addEventListener('change', function(){
+        var idx = +this.dataset.idx;
+        var cleaned = this.value.trim().replace(/[^A-Za-z0-9]/g, '').slice(0, 3);
+        state.vars[idx] = cleaned || state.vars[idx];
+        this.value = state.vars[idx];
+        renderAll();
+      });
+      box.appendChild(inp);
+    }
+  }
+
+  function renderKmap(){
+    var n = state.n;
+    var split = rowColSplit(n);
+    var rowGray = graySeq(split.rowBits), colGray = graySeq(split.colBits);
+    var rowVars = state.vars.slice(0, split.rowBits), colVars = state.vars.slice(split.rowBits);
+
+    var result = solve(n, state.vars, mintermsOf(1), mintermsOf(2));
+    state._lastResult = result;
+
+    var rows = rowGray.length, cols = colGray.length;
+
+    // index -> {r,c} na tej konkretnej siatce
+    var idxToRC = {};
+    for (var r0 = 0; r0 < rows; r0++){
+      for (var c0 = 0; c0 < cols; c0++){
+        idxToRC[cellIndex(n, split.rowBits, split.colBits, r0, c0)] = { r: r0, c: c0 };
+      }
+    }
+
+    // dla kazdej wybranej grupy: zbior "r,c" komorek, ktore do niej naleza
+    var groupCellSets = result.chosen.map(function(pi){
+      var set = new Set();
+      pi.minterms.forEach(function(m){
+        var rc = idxToRC[m];
+        if (rc) set.add(rc.r + ',' + rc.c);
+      });
+      return set;
+    });
+    // index -> lista numerow grup, do ktorych nalezy ta komorka
+    var groupsOfCell = {};
+    groupCellSets.forEach(function(set, gi){
+      set.forEach(function(key){ (groupsOfCell[key] = groupsOfCell[key] || []).push(gi); });
+    });
+
+    var table = document.getElementById('kmapTable');
+    table.innerHTML = '';
+    var thead = document.createElement('tr');
+    var corner = document.createElement('th');
+    corner.className = 'corner';
+    corner.textContent = rowVars.join('') + '\\' + colVars.join('');
+    thead.appendChild(corner);
+    colGray.forEach(function(cb){
+      var th = document.createElement('th');
+      th.textContent = cb.join('');
+      thead.appendChild(th);
+    });
+    table.appendChild(thead);
+
+    rowGray.forEach(function(rb, r){
+      var tr = document.createElement('tr');
+      var th = document.createElement('th');
+      th.textContent = rb.join('');
+      tr.appendChild(th);
+      colGray.forEach(function(cb, c){
+        var idx = cellIndex(n, split.rowBits, split.colBits, r, c);
+        var td = document.createElement('td');
+        td.className = 'cell v' + state.cells[idx];
+        td.dataset.idx = idx;
+
+        var valSpan = document.createElement('span');
+        valSpan.className = 'cell-val';
+        valSpan.textContent = state.cells[idx] === 2 ? 'X' : state.cells[idx];
+        td.appendChild(valSpan);
+
+        var gList = groupsOfCell[r + ',' + c] || [];
+        gList.forEach(function(gi, layer){
+          var set = groupCellSets[gi];
+          var up = !set.has(((r - 1 + rows) % rows) + ',' + c);
+          var down = !set.has(((r + 1) % rows) + ',' + c);
+          var left = !set.has(r + ',' + ((c - 1 + cols) % cols));
+          var right = !set.has(r + ',' + ((c + 1) % cols));
+          var pad = layer * 5;
+          var div = document.createElement('div');
+          div.className = 'cell-group-outline';
+          div.style.borderColor = GROUP_COLORS[gi % GROUP_COLORS.length];
+          div.style.top = (pad + (up ? 3 : 0)) + 'px';
+          div.style.bottom = (pad + (down ? 3 : 0)) + 'px';
+          div.style.left = (pad + (left ? 3 : 0)) + 'px';
+          div.style.right = (pad + (right ? 3 : 0)) + 'px';
+          div.style.borderTopWidth = up ? '3px' : '0';
+          div.style.borderBottomWidth = down ? '3px' : '0';
+          div.style.borderLeftWidth = left ? '3px' : '0';
+          div.style.borderRightWidth = right ? '3px' : '0';
+          td.appendChild(div);
+        });
+
+        td.tabIndex = 0;
+        td.setAttribute('role', 'button');
+        td.setAttribute('aria-label', 'komórka ' + idx + ', wartość ' + state.cells[idx]);
+        function cycle(){
+          var i = +td.dataset.idx;
+          state.cells[i] = (state.cells[i] + 1) % 3;
+          state.lastFormula = null; // mapa zmieniona recznie - formula juz jej nie opisuje
+          renderAll();
+        }
+        td.addEventListener('click', cycle);
+        td.addEventListener('keydown', function(e){
+          if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); cycle(); }
+        });
+        tr.appendChild(td);
+      });
+      table.appendChild(tr);
+    });
+
+    document.getElementById('exprOut').innerHTML = 'f(' + state.vars.join(',') + ') = ' + formatExpr(result.expr);
+    renderGroupLegend(result.chosen, state.vars);
+  }
+
+  function renderGroupLegend(chosen, vars){
+    var el = document.getElementById('groupLegend');
+    if (!chosen.length){ el.innerHTML = ''; return; }
+    el.innerHTML = chosen.map(function(pi, gi){
+      var color = GROUP_COLORS[gi % GROUP_COLORS.length];
+      var term = patternToTerm(pi.pattern, vars);
+      return '<span style="color:' + color + '"><span class="ln"></span>' + formatExpr(term) + '</span>';
+    }).join('');
+  }
+
+  function formatExpr(expr){
+    if (expr === '0' || expr === '1') return expr;
+    return expr.replace(/([A-Za-z]+)'/g, '<span class="lit-neg">$1</span>');
+  }
+
+  function mintermsOf(val){
+    var out = [];
+    state.cells.forEach(function(v, i){ if (v === val) out.push(i); });
+    return out;
+  }
+
+  function renderTruthTable(){
+    var n = state.n;
+    var seq = graySeq(n);
+    var table = document.getElementById('ttTable');
+    table.innerHTML = '';
+    var thead = document.createElement('tr');
+    state.vars.forEach(function(v){ var th = document.createElement('th'); th.textContent = v; thead.appendChild(th); });
+    var thf = document.createElement('th'); thf.textContent = 'f'; thead.appendChild(thf);
+    table.appendChild(thead);
+    seq.forEach(function(bits){
+      var idx = 0;
+      for (var i = 0; i < n; i++) idx = (idx << 1) | bits[i];
+      var tr = document.createElement('tr');
+      bits.forEach(function(b){ var td = document.createElement('td'); td.textContent = b; tr.appendChild(td); });
+      var tdf = document.createElement('td'); tdf.className = 'f-col';
+      var v = state.cells[idx];
+      if (v === 2){ tdf.textContent = 'X'; tdf.classList.add('dc'); }
+      else tdf.textContent = v;
+      tr.appendChild(tdf);
+      table.appendChild(tr);
+    });
+  }
+
+  function renderSimplifiedTable(){
+    var box = document.getElementById('simplifiedBox');
+    var result = state._lastResult;
+    var reduced = buildReducedTable(state.n, state.vars, result.chosen);
+
+    if (reduced.irrelVars.length === 0){
+      box.innerHTML = '<p class="small">Wszystkie zmienne mają wpływ na wynik — tabela pełna jest już najkrótsza.</p>';
+      return;
+    }
+
+    var note = document.createElement('p');
+    note.className = 'small';
+    note.textContent = 'Bez wpływu na wynik: ' + reduced.irrelVars.join(', ') +
+      ' — pominięte w tabeli poniżej.';
+    box.innerHTML = '';
+    box.appendChild(note);
+
+    if (reduced.relVars.length === 0){
+      var p = document.createElement('p');
+      p.innerHTML = 'f ≡ <b>' + reduced.constant + '</b> (stała, niezależnie od wszystkich zmiennych)';
+      box.appendChild(p);
+      return;
+    }
+
+    var wrap = document.createElement('div');
+    wrap.className = 'tt-wrap';
+    var table = document.createElement('table');
+    table.className = 'tt';
+    var thead = document.createElement('tr');
+    reduced.relVars.forEach(function(v){ var th = document.createElement('th'); th.textContent = v; thead.appendChild(th); });
+    var thf = document.createElement('th'); thf.textContent = 'f'; thead.appendChild(thf);
+    table.appendChild(thead);
+    reduced.rows.forEach(function(row){
+      var tr = document.createElement('tr');
+      row.slice(0, -1).forEach(function(b){ var td = document.createElement('td'); td.textContent = b; tr.appendChild(td); });
+      var tdf = document.createElement('td'); tdf.className = 'f-col'; tdf.textContent = row[row.length - 1];
+      tr.appendChild(tdf);
+      table.appendChild(tr);
+    });
+    wrap.appendChild(table);
+    box.appendChild(wrap);
+  }
+
+  function renderAll(){
+    renderKmap();
+    renderTruthTable();
+    renderSimplifiedTable();
+  }
+
+  document.getElementById('varCount').addEventListener('change', function(){
+    state.n = +this.value;
+    var defaults = ['x','y','z','w'];
+    state.vars = defaults.slice(0, state.n);
+    state.cells = freshCells(state.n);
+    state.loadedId = null;
+    state.lastFormula = null;
+    renderVarNameInputs();
+    renderAll();
+  });
+
+  document.getElementById('btnClear').addEventListener('click', function(){
+    state.cells = freshCells(state.n);
+    state.loadedId = null;
+    state.lastFormula = null;
+    document.getElementById('exprError').textContent = '';
+    renderAll();
+  });
+
+  function applyExprToMap(){
+    var input = document.getElementById('exprInput');
+    var errEl = document.getElementById('exprError');
+    var raw = input.value;
+    if (!raw.trim()){ errEl.textContent = ''; return; }
+    try {
+      var ast = parseBoolExpr(raw, state.vars);
+      var n = state.n, newCells = new Array(1 << n);
+      for (var idx = 0; idx < (1 << n); idx++){
+        var env = {};
+        for (var b = 0; b < n; b++) env[state.vars[b]] = (idx >> (n - 1 - b)) & 1;
+        newCells[idx] = evalBoolNode(ast, env) ? 1 : 0;
+      }
+      state.cells = newCells;
+      state.loadedId = null;
+      state.lastFormula = raw.trim();
+      errEl.textContent = '';
+      renderAll();
+      toast('Wstawiono funkcję do mapy');
+    } catch (e){
+      errEl.textContent = 'Błąd: ' + e.message;
+    }
+  }
+  document.getElementById('btnApplyExpr').addEventListener('click', applyExprToMap);
+  document.getElementById('exprInput').addEventListener('keydown', function(e){
+    if (e.key === 'Enter'){ e.preventDefault(); applyExprToMap(); }
+  });
+
+  // ---------- archiwum: db (gdy dostepne) z transparentnym trybem lokalnym ----------
+  // Narzedzie dziala takze poza srodowiskiem Claude (lokalny plik, GitHub) -
+  // tam capability "db" nie istnieje w ogole. Zamiast blokowac caly panel
+  // archiwum w takim wypadku, trzymamy je w pamieci strony (localArchive);
+  // w srodowisku Claude to samo archiwum jest dodatkowo trwale zapisywane.
+  var db = null;
+  var dbTried = false;
+  var localArchive = [];
+  var localIdSeq = 1;
+  var archiveCache = [];
+
+  async function ensureDb(){
+    if (db || dbTried) return db;
+    dbTried = true;
+    try { db = await (window.claude && window.claude.use ? window.claude.use('db') : null); }
+    catch (e) { db = null; }
+    return db;
+  }
+
+  function fmtDate(ms){
+    try { return new Date(ms).toLocaleString('pl-PL', {year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit'}); }
+    catch(e){ return ''; }
+  }
+
+  async function archiveAdd(entry){
+    var d = await ensureDb();
+    if (d) return d.collection('functions').add(entry);
+    var id = 'local-' + (localIdSeq++);
+    localArchive.push(Object.assign({ id: id }, entry));
+    archiveCache = localArchive.slice();
+    renderArchive();
+    return { id: id };
+  }
+
+  async function archiveSet(id, entry){
+    var d = await ensureDb();
+    if (d) return d.collection('functions').doc(id).set(entry);
+    var idx = localArchive.findIndex(function(r){ return r.id === id; });
+    if (idx >= 0) localArchive[idx] = Object.assign({ id: id }, entry);
+    archiveCache = localArchive.slice();
+    renderArchive();
+  }
+
+  async function archiveDelete(id){
+    var d = await ensureDb();
+    if (d) return d.collection('functions').doc(id).delete();
+    localArchive = localArchive.filter(function(r){ return r.id !== id; });
+    archiveCache = localArchive.slice();
+    renderArchive();
+  }
+
+  function renderArchive(){
+    var box = document.getElementById('archiveList');
+    var noteEl = document.getElementById('archiveModeNote');
+    if (noteEl){
+      noteEl.textContent = db
+        ? ''
+        : 'Tryb lokalny: archiwum żyje tylko w tej karcie przeglądarki (nie przeżyje odświeżenia) — eksportuj do JSON, żeby zachować dane.';
+    }
+    if (archiveCache.length === 0){
+      box.innerHTML = '<div class="empty-note">Brak zapisanych funkcji — rozwiąż mapę powyżej i kliknij „Zapisz w archiwum”, albo wczytaj plik JSON.</div>';
+      return;
+    }
+    box.innerHTML = '';
+    archiveCache.slice().sort(function(a,b){ return (b.createdAt||0) - (a.createdAt||0); }).forEach(function(entry){
+      var row = document.createElement('div');
+      row.className = 'arch-row';
+      row.innerHTML =
+        '<span class="name">' + esc(entry.name || '(bez nazwy)') + '</span>' +
+        '<span class="expr">f(' + esc((entry.vars||[]).join(',')) + ') = ' + esc(formatExprPlain(entry.expr)) + '</span>' +
+        '<span class="meta">' + fmtDate(entry.createdAt) + '</span>';
+      var actions = document.createElement('span');
+      actions.className = 'actions';
+      var loadBtn = document.createElement('button');
+      loadBtn.textContent = 'Wczytaj';
+      loadBtn.addEventListener('click', function(){ loadEntry(entry); });
+      var delBtn = document.createElement('button');
+      delBtn.className = 'danger';
+      delBtn.textContent = 'Usuń';
+      delBtn.addEventListener('click', function(){ confirmDelete(entry, delBtn); });
+      actions.appendChild(loadBtn);
+      actions.appendChild(delBtn);
+      row.appendChild(actions);
+      box.appendChild(row);
+    });
+  }
+
+  function formatExprPlain(e){ return e || ''; }
+
+  function confirmDelete(entry, btn){
+    if (btn.dataset.confirming === '1'){
+      archiveDelete(entry.id).then(function(){
+        toast('Usunięto „' + entry.name + '”');
+      }).catch(function(){ toast('Nie udało się usunąć'); });
+      return;
+    }
+    btn.dataset.confirming = '1';
+    var orig = btn.textContent;
+    btn.textContent = 'Na pewno?';
+    btn.style.borderColor = 'var(--bad)';
+    setTimeout(function(){ btn.dataset.confirming = '0'; btn.textContent = orig; btn.style.borderColor=''; }, 3000);
+  }
+
+  function loadEntry(entry){
+    state.n = entry.n;
+    state.vars = entry.vars.slice();
+    state.cells = entry.cells.slice();
+    state.loadedId = entry.id;
+    state.lastFormula = entry.formula || null;
+    document.getElementById('varCount').value = String(state.n);
+    document.getElementById('saveName').value = entry.name || '';
+    // pelna (pierwotna) funkcja jesli byla zapisana, w przeciwnym razie
+    // jedyne co mamy to postac zminimalizowana
+    document.getElementById('exprInput').value = entry.formula || entry.expr || '';
+    document.getElementById('exprError').textContent = '';
+    renderVarNameInputs();
+    renderAll();
+    toast('Wczytano „' + entry.name + '”');
+    window.scrollTo({top:0, behavior:'smooth'});
+  }
+
+  document.getElementById('btnSave').addEventListener('click', async function(){
+    var nameEl = document.getElementById('saveName');
+    var name = nameEl.value.trim();
+    if (!name){ toast('Podaj nazwę funkcji'); nameEl.focus(); return; }
+    var statusEl = document.getElementById('saveStatus');
+    statusEl.textContent = 'Zapisywanie…';
+    var result = state._lastResult || solve(state.n, state.vars, mintermsOf(1), mintermsOf(2));
+    var payload = {
+      name: name, vars: state.vars.slice(), n: state.n, cells: state.cells.slice(),
+      expr: result.expr, formula: state.lastFormula || null, createdAt: Date.now()
+    };
+    var p = state.loadedId ? archiveSet(state.loadedId, payload) : archiveAdd(payload);
+    Promise.resolve(p).then(function(ref){
+      if (ref && ref.id) state.loadedId = ref.id;
+      statusEl.textContent = 'Zapisano.';
+      toast('Zapisano „' + name + '” w archiwum');
+      setTimeout(function(){ statusEl.textContent = ''; }, 2000);
+    }).catch(function(err){
+      statusEl.textContent = '';
+      toast('Błąd zapisu: ' + (err && err.code ? err.code : 'nieznany'));
+    });
+  });
+
+  // ---------- xlsx export ----------
+  // ---------- wspolne helpery entry -> dane pochodne ----------
+  function entryDerived(entry){
+    var n = entry.n, vars = entry.vars;
+    var ones = [], dc = [];
+    entry.cells.forEach(function(v, idx){ if (v === 1) ones.push(idx); else if (v === 2) dc.push(idx); });
+    var chosen = solve(n, vars, ones, dc).chosen;
+    var reduced = buildReducedTable(n, vars, chosen);
+    return { n: n, vars: vars, chosen: chosen, reduced: reduced };
+  }
+
+  function fullTableAoa(entry){
+    var n = entry.n, vars = entry.vars;
+    var rows = [vars.concat(['f'])];
+    graySeq(n).forEach(function(bits){
+      var idx = 0; for (var k=0;k<n;k++) idx = (idx<<1)|bits[k];
+      var v = entry.cells[idx];
+      rows.push(bits.concat([v===2?'X':v]));
+    });
+    return rows;
+  }
+
+  function simplifiedTableAoa(reduced){
+    if (reduced.irrelVars.length === 0){
+      return { note: 'Wszystkie zmienne mają wpływ na wynik - tabela pełna jest już najkrótsza.', rows: [] };
+    }
+    if (reduced.relVars.length === 0){
+      return { note: 'f ≡ ' + reduced.constant + ' (stała, niezależnie od wszystkich zmiennych)', rows: [] };
+    }
+    var rows = [reduced.relVars.concat(['f'])];
+    reduced.rows.forEach(function(row){ rows.push(row); });
+    return { note: 'Pominięte zmienne (bez wpływu na wynik): ' + reduced.irrelVars.join(', '), rows: rows };
+  }
+
+  function appendEntrySheet(wb, entry, i, aoaBuilder){
+    var rows = [['f(' + entry.vars.join(',') + ') = ' + entry.expr], []];
+    rows = rows.concat(aoaBuilder(entry));
+    var ws = XLSX.utils.aoa_to_sheet(rows);
+    var sheetName = (entry.name || ('Funkcja ' + (i+1))).replace(/[\\\/\?\*\[\]:]/g,'').slice(0,31) || ('Funkcja ' + (i+1));
+    var existing = wb.SheetNames;
+    var finalName = sheetName, c = 1;
+    while (existing.indexOf(finalName) !== -1){ finalName = sheetName.slice(0,28) + '_' + (++c); }
+    XLSX.utils.book_append_sheet(wb, ws, finalName);
+  }
+
+  function buildWorkbookFull(entries){
+    var wb = XLSX.utils.book_new();
+    entries.forEach(function(entry, i){
+      appendEntrySheet(wb, entry, i, function(e){ return fullTableAoa(e); });
+    });
+    if (entries.length === 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Brak zapisanych funkcji']]), 'Archiwum');
+    return wb;
+  }
+
+  function buildWorkbookSimplified(entries){
+    var wb = XLSX.utils.book_new();
+    entries.forEach(function(entry, i){
+      appendEntrySheet(wb, entry, i, function(e){
+        var d = entryDerived(e);
+        var s = simplifiedTableAoa(d.reduced);
+        return [[s.note], []].concat(s.rows);
+      });
+    });
+    if (entries.length === 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Brak zapisanych funkcji']]), 'Archiwum');
+    return wb;
+  }
+
+  async function getDownloads(){
+    try { return await (window.claude && window.claude.use ? window.claude.use('downloads') : null); }
+    catch (e) { return null; }
+  }
+
+  // Poza srodowiskiem Claude (plik otwarty lokalnie, GitHub Pages...) capability
+  // "downloads" nie istnieje, ale zwykly link z Blob URL dziala normalnie w
+  // kazdej przegladarce - uzywany tylko jako zapasowy wariant.
+  function fallbackDownload(filename, blob){
+    try {
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = filename; a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 2000);
+      return true;
+    } catch (e){ return false; }
+  }
+
+  async function saveFile(filename, blob, label){
+    var dl = await getDownloads();
+    if (dl){
+      try {
+        await dl.save({ filename: filename, data: blob });
+        toast('Wyeksportowano ' + label);
+        return;
+      } catch (err){
+        if (err && err.code === 'declined') return;
+        // kapability sie nie udalo (np. transform_error) - sprobuj zwyklego pobrania ponizej
+      }
+    }
+    toast(fallbackDownload(filename, blob) ? ('Wyeksportowano ' + label) : 'Nie udało się zapisać pliku');
+  }
+
+  async function exportWorkbook(wb, filename, label){
+    var out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+    var blob = new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    await saveFile(filename, blob, label);
+  }
+
+  function xlsxReady(){
+    if (typeof XLSX !== 'undefined') return true;
+    toast('Biblioteka XLSX się nie wczytała (brak internetu albo plik otwarty jako file://) — spróbuj eksportu do JSON');
+    return false;
+  }
+
+  document.getElementById('btnExportXlsxFull').addEventListener('click', function(){
+    if (archiveCache.length === 0){ toast('Archiwum jest puste'); return; }
+    if (!xlsxReady()) return;
+    exportWorkbook(buildWorkbookFull(archiveCache), 'archiwum_funkcji_karnaugh.xlsx', 'pełne tablice do XLSX');
+  });
+  document.getElementById('btnExportXlsxSimplified').addEventListener('click', function(){
+    if (archiveCache.length === 0){ toast('Archiwum jest puste'); return; }
+    if (!xlsxReady()) return;
+    exportWorkbook(buildWorkbookSimplified(archiveCache), 'archiwum_funkcji_karnaugh_uproszczone.xlsx', 'uproszczone tablice do XLSX');
+  });
+
+  // ---------- json: zapis i wczytywanie archiwum ----------
+  // Plik przechowuje tylko surowe dane funkcji (nazwa, zmienne, komorki) -
+  // wzor, grupy i tablice (pelne/uproszczone) generuje skrypt na nowo przy
+  // kazdym wczytaniu/eksporcie, wiec nie trzeba ich duplikowac w pliku.
+  function buildArchiveJson(entries){
+    var sorted = entries.slice().sort(function(a,b){ return (a.createdAt||0) - (b.createdAt||0); });
+    var payload = sorted.map(function(e){
+      var row = {
+        name: e.name || 'bez nazwy',
+        vars: e.vars,
+        cells: e.cells.map(function(v){ return v === 2 ? 'X' : v; }),
+        createdAt: e.createdAt || Date.now()
+      };
+      if (e.formula) row.formula = e.formula;
+      return row;
+    });
+    return JSON.stringify(payload, null, 2) + '\n';
+  }
+
+  function validateImportEntry(e){
+    if (!e || typeof e !== 'object') return null;
+    if (!Array.isArray(e.vars) || e.vars.length < 2 || e.vars.length > 4) return null;
+    var n = e.vars.length;
+    if (!e.vars.every(function(v){ return typeof v === 'string' && /^[A-Za-z][A-Za-z0-9]{0,2}$/.test(v); })) return null;
+    if (!Array.isArray(e.cells) || e.cells.length !== (1 << n)) return null;
+    var cells = e.cells.map(function(v){ return (typeof v === 'string' && v.toUpperCase() === 'X') ? 2 : Number(v); });
+    if (!cells.every(function(v){ return v === 0 || v === 1 || v === 2; })) return null;
+    var vars = e.vars.map(String);
+    var ones = [], dc = [];
+    cells.forEach(function(v, i){ if (v === 1) ones.push(i); else if (v === 2) dc.push(i); });
+    var expr = typeof e.expr === 'string' ? e.expr : solve(n, vars, ones, dc).expr;
+    // "formula" (pelna, pierwotna postac) jest akceptowana tylko jesli faktycznie
+    // parsuje sie do dokladnie tych samych komorek - inaczej ladowanie jej do
+    // "Wpisz funkcje" wypelnioby mape czyms innym niz zapisane cells.
+    var formula = null;
+    if (typeof e.formula === 'string' && e.formula.trim()){
+      try {
+        var ast = parseBoolExpr(e.formula, vars);
+        var matches = true;
+        for (var idx = 0; idx < cells.length; idx++){
+          var env = {};
+          for (var b = 0; b < n; b++) env[vars[b]] = (idx >> (n - 1 - b)) & 1;
+          var v = evalBoolNode(ast, env) ? 1 : 0;
+          if (cells[idx] !== 2 && cells[idx] !== v){ matches = false; break; }
+        }
+        if (matches) formula = e.formula.trim();
+      } catch (err){ /* formula sie nie parsuje - pomijamy ja po cichu */ }
+    }
+    return {
+      name: typeof e.name === 'string' && e.name.trim() ? e.name.trim() : 'Zaimportowana funkcja',
+      vars: vars, n: n, cells: cells, expr: expr, formula: formula,
+      createdAt: Number(e.createdAt) || Date.now()
+    };
+  }
+
+  document.getElementById('btnExportTxt').addEventListener('click', async function(){
+    if (archiveCache.length === 0){ toast('Archiwum jest puste'); return; }
+    var blob = new Blob([buildArchiveJson(archiveCache)], { type: 'application/json' });
+    await saveFile('archiwum_funkcji_karnaugh.json', blob, 'archiwum do JSON');
+  });
+
+  document.getElementById('btnImportFile').addEventListener('click', function(){
+    document.getElementById('importFileInput').click();
+  });
+
+  document.getElementById('importFileInput').addEventListener('change', async function(){
+    var file = this.files && this.files[0];
+    this.value = '';
+    if (!file) return;
+    var text;
+    try { text = await file.text(); } catch (e){ toast('Nie udało się odczytać pliku'); return; }
+    var data;
+    try { data = JSON.parse(text); } catch (e){ toast('Plik nie jest poprawnym JSON-em'); return; }
+    if (!Array.isArray(data)) data = [data];
+    var ok = 0, bad = 0;
+    for (var i = 0; i < data.length; i++){
+      var entry = validateImportEntry(data[i]);
+      if (!entry){ bad++; continue; }
+      try { await archiveAdd(entry); ok++; }
+      catch (e){ bad++; }
+    }
+    if (ok > 0) toast('Zaimportowano ' + ok + (bad ? (', pominięto ' + bad) : '') + ' funkcji');
+    else toast('Nic nie zaimportowano' + (bad ? (' (' + bad + ' nieprawidłowych wpisów)') : ''));
+  });
+
+  // ---------- help modal ----------
+  (function(){
+    var modal = document.getElementById('helpModal');
+    var lastFocus = null;
+    function openModal(){
+      lastFocus = document.activeElement;
+      modal.hidden = false;
+      document.getElementById('btnHelpClose').focus();
+      document.addEventListener('keydown', onKeydown);
+    }
+    function closeModal(){
+      modal.hidden = true;
+      document.removeEventListener('keydown', onKeydown);
+      if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+    function onKeydown(e){ if (e.key === 'Escape') closeModal(); }
+    document.getElementById('btnHelp').addEventListener('click', openModal);
+    document.getElementById('btnHelpClose').addEventListener('click', closeModal);
+    modal.addEventListener('click', function(e){ if (e.target === modal) closeModal(); });
+  })();
+
+  // ---------- init ----------
+  async function init(){
+    state.cells = freshCells(state.n);
+    renderVarNameInputs();
+    renderAll();
+
+    var d = await ensureDb();
+    if (d){
+      d.collection('functions').onSnapshot(function(snap){
+        archiveCache = snap.docs.map(function(doc){ var data = doc.data() || {}; data.id = doc.id; return data; });
+        renderArchive();
+      }, function(err){
+        // bledy subskrypcji sa przejsciowe (patrz dokumentacja capability db) -
+        // nie kasujemy referencji do db, wiec zapis/import nadal probuja jej uzyc;
+        // lista po prostu pokazuje to, co ostatnio udalo sie pobrac.
+        renderArchive();
+      });
+    } else {
+      archiveCache = localArchive.slice();
+      renderArchive();
+    }
+  }
+  init();
+})();
+</script>

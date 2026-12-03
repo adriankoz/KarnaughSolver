@@ -1,0 +1,121 @@
+[
+  {
+    "name": "Zadanie 1",
+    "vars": [
+      "x",
+      "y"
+    ],
+    "cells": [
+      0,
+      0,
+      1,
+      1
+    ],
+    "formula": "x*y'+(y'+x')'",
+    "createdAt": 1796325805063
+  },
+  {
+    "name": "Zadanie 2",
+    "vars": [
+      "x",
+      "y",
+      "z"
+    ],
+    "cells": [
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1,
+      1
+    ],
+    "formula": "(x'+z)'+x*y'+z*x",
+    "createdAt": 1796325804063
+  },
+  {
+    "name": "Zadanie 3",
+    "vars": [
+      "x",
+      "y",
+      "z"
+    ],
+    "cells": [
+      1,
+      0,
+      1,
+      1,
+      1,
+      0,
+      1,
+      0
+    ],
+    "formula": "z'*y'+((y*x)'+(y*z)')*y",
+    "createdAt": 1796325803063
+  },
+  {
+    "name": "Zadanie 4",
+    "vars": [
+      "x",
+      "z"
+    ],
+    "cells": [
+      0,
+      1,
+      0,
+      1
+    ],
+    "formula": "((x+z')'+x*z)*z",
+    "createdAt": 1796325802063
+  },
+  {
+    "name": "Zadanie 5",
+    "vars": [
+      "x",
+      "y",
+      "z"
+    ],
+    "cells": [
+      0,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+      1
+    ],
+    "formula": "x*y+z*((x'*y)'+(z*x')')",
+    "createdAt": 1796325801063
+  },
+  {
+    "name": "Zadanie 6",
+    "vars": [
+      "w",
+      "x",
+      "y",
+      "z"
+    ],
+    "cells": [
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      0,
+      1,
+      1,
+      1,
+      0,
+      1
+    ],
+    "formula": "((w*w)'+x*y)*z+(z'*y)'",
+    "createdAt": 1796325800063
+  }
+]
