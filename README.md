@@ -31,7 +31,7 @@ Interaktywny minimalizator funkcji boolowskich w jednym pliku HTML — mapa Karn
 2. Ustaw liczbę zmiennych i (opcjonalnie) ich nazwy.
 3. Wypełnij mapę klikając komórki albo wpisz wzór i kliknij „Wstaw do mapy”.
 4. Odczytaj zminimalizowaną postać, podświetlone grupy i tablicę prawdy (pełną i uproszczoną).
-5. Zapisz funkcję w archiwum, eksportuj do JSON/XLSX albo wczytaj wcześniejszy plik JSON (np. `archiwum_lab04_przyklad.json` — gotowe 6 zadań z laboratorium nr 4).
+5. Zapisz funkcję w archiwum, eksportuj do JSON/XLSX albo wczytaj wcześniejszy plik JSON (np. `przyklad.json`).
 
 ## Uwaga dot. uruchamiania
 
