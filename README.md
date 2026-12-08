@@ -2,8 +2,6 @@
 
 Interaktywny minimalizator funkcji boolowskich w jednym pliku HTML — mapa Karnaugh, parser wzorów, tablica prawdy (pełna i uproszczona), archiwum zapisanych funkcji oraz eksport do XLSX/TXT.
 
-Demo: https://claude.ai/artifact/YQZaMYoeHGVvvpXd1vfVUg
-
 ## Funkcje
 
 - **Mapa Karnaugh dla 2–4 zmiennych** — klik na komórkę cyklicznie przełącza wartość `0 → 1 → X → 0` (X = don't care).
